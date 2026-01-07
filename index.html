@@ -1,0 +1,235 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>테트리스 게임</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: #222;
+            color: #fff;
+            font-family: Arial, sans-serif;
+            margin: 0;
+            overflow: hidden;
+            transition: transform 0.1s ease;
+        }
+        #score {
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+        #game {
+            border: 2px solid #fff;
+            background: #000;
+            z-index: 1;
+        }
+        .controls {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #ccc;
+        }
+        /* 흔들림 효과 */
+        .shake {
+            animation: shake 0.3s ease;
+        }
+        @keyframes shake {
+            0% { transform: translate(0, 0); }
+            25% { transform: translate(5px, 0); }
+            50% { transform: translate(-5px, 0); }
+            75% { transform: translate(5px, 0); }
+            100% { transform: translate(0, 0); }
+        }
+    </style>
+</head>
+<body>
+    <div id="score">점수: 0</div>
+    <canvas id="game" width="240" height="400"></canvas>
+    <div class="controls">
+        <p>조작법: ← → 이동 | ↓ 빠른 하강 | 스페이스바(오른쪽 회전) | Shift(왼쪽 회전)</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const context = canvas.getContext('2d');
+        context.scale(20, 20);
+
+        const scoreElement = document.getElementById('score');
+        const arena = createMatrix(12, 20);
+        const pieces = 'TJLOSZI';
+
+        let lastPieceType = null; // 이전 블록 타입
+        let lastColorIndex = null; // 이전 색상 인덱스
+
+        const colors = [
+            null,
+            '#FF0D72', '#0DC2FF', '#0DFF72',
+            '#F538FF', '#FF8E0D', '#FFE138', '#3877FF'
+        ];
+
+        function createPiece(type) {
+            if (type === 'T') return [[0,0,0],[1,1,1],[0,1,0]];
+            if (type === 'O') return [[2,2],[2,2]];
+            if (type === 'L') return [[0,3,0],[0,3,0],[0,3,3]];
+            if (type === 'J') return [[0,4,0],[0,4,0],[4,4,0]];
+            if (type === 'I') return [[0,5,0,0],[0,5,0,0],[0,5,0,0],[0,5,0,0]];
+            if (type === 'S') return [[0,6,6],[6,6,0],[0,0,0]];
+            if (type === 'Z') return [[7,7,0],[0,7,7],[0,0,0]];
+        }
+
+        function createMatrix(w,h){const m=[];while(h--)m.push(new Array(w).fill(0));return m;}
+
+        function collide(arena,player){
+            const m=player.matrix,o=player.pos;
+            for(let y=0;y<m.length;y++){
+                for(let x=0;x<m[y].length;x++){
+                    if(m[y][x]!==0&&(arena[y+o.y]&&arena[y+o.y][x+o.x])!==0){return true;}
+                }
+            }
+            return false;
+        }
+
+        function merge(arena,player){
+            player.matrix.forEach((row,y)=>{
+                row.forEach((value,x)=>{
+                    if(value!==0){
+                        arena[y+player.pos.y][x+player.pos.x]=player.colorIndex; // 색상 인덱스 저장
+                    }
+                });
+            });
+        }
+
+        function playerDrop(){
+            player.pos.y++;
+            if(collide(arena,player)){
+                player.pos.y--;
+                merge(arena,player);
+                playerReset();
+                arenaSweep();
+                updateScore();
+            }
+            dropCounter=0;
+        }
+
+        function playerMove(dir){
+            player.pos.x+=dir;
+            if(collide(arena,player)){player.pos.x-=dir;}
+        }
+
+        function playerReset(){
+            let newType;
+            do {
+                newType = pieces[Math.floor(Math.random()*pieces.length)];
+            } while(newType === lastPieceType);
+            lastPieceType = newType;
+
+            player.matrix=createPiece(newType);
+            player.pos.y=0;
+            player.pos.x=(arena[0].length/2|0)-(player.matrix[0].length/2|0);
+
+            // 색상도 이전과 다르게
+            let newColorIndex;
+            do {
+                newColorIndex = Math.floor(Math.random()*(colors.length-1))+1;
+            } while(newColorIndex === lastColorIndex);
+            lastColorIndex = newColorIndex;
+            player.colorIndex = newColorIndex;
+
+            if(collide(arena,player)){
+                arena.forEach(row=>row.fill(0));
+                player.score=0;
+                updateScore();
+            }
+        }
+
+        function playerRotate(dir){
+            const pos=player.pos.x;let offset=1;
+            rotate(player.matrix,dir);
+            while(collide(arena,player)){
+                player.pos.x+=offset;
+                offset=-(offset+(offset>0?1:-1));
+                if(offset>player.matrix[0].length){
+                    rotate(player.matrix,-dir);
+                    player.pos.x=pos;return;
+                }
+            }
+        }
+
+        function rotate(matrix,dir){
+            for(let y=0;y<matrix.length;y++){
+                for(let x=0;x<y;x++){
+                    [matrix[x][y],matrix[y][x]]=[matrix[y][x],matrix[x][y]];
+                }
+            }
+            if(dir>0){matrix.forEach(row=>row.reverse());}else{matrix.reverse();}
+        }
+
+        function arenaSweep(){
+            let rowCount=1;
+            outer:for(let y=arena.length-1;y>=0;y--){
+                if(arena[y].every(value=>value!==0)){
+                    const row=arena.splice(y,1)[0].fill(0);
+                    arena.unshift(row);
+                    y++;
+                    player.score+=rowCount*10;
+                    rowCount*=2;
+                    triggerShake(); // 화면 흔들림
+                }
+            }
+        }
+
+        function updateScore(){scoreElement.innerText='점수: '+player.score;}
+
+        function drawMatrix(matrix,offset,isArena=false){
+            matrix.forEach((row,y)=>{
+                row.forEach((value,x)=>{
+                    if(value!==0){
+                        context.fillStyle=isArena?colors[value]:colors[player.colorIndex];
+                        context.fillRect(x+offset.x,y+offset.y,1,1);
+                    }
+                });
+            });
+        }
+
+        function draw(){
+            context.fillStyle='#000';
+            context.fillRect(0,0,canvas.width,canvas.height);
+            drawMatrix(arena,{x:0,y:0},true); // arena는 고정 색상
+            drawMatrix(player.matrix,player.pos); // 현재 블록
+        }
+
+        const player={pos:{x:0,y:0},matrix:null,score:0,colorIndex:1};
+
+        let dropCounter=0,dropInterval=1000,lastTime=0;
+
+        function update(time=0){
+            const deltaTime=time-lastTime;lastTime=time;
+            dropCounter+=deltaTime;
+            if(dropCounter>dropInterval){playerDrop();}
+            draw();
+            requestAnimationFrame(update);
+        }
+
+        // 화면 흔들림 효과
+        function triggerShake(){
+            document.body.classList.add('shake');
+            setTimeout(()=>document.body.classList.remove('shake'),300);
+        }
+
+        document.addEventListener('keydown',event=>{
+            if(event.keyCode===37){playerMove(-1);} // ←
+            else if(event.keyCode===39){playerMove(1);} // →
+            else if(event.keyCode===40){playerDrop();} // ↓
+            else if(event.keyCode===32){playerRotate(1);} // 스페이스바 → 오른쪽 회전
+            else if(event.keyCode===16){playerRotate(-1);} // Shift → 왼쪽 회전
+        });
+
+        playerReset();
+        updateScore();
+        update();
+    </script>
+</body>
+</html>
